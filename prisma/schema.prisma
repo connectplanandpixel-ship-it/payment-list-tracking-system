@@ -1,0 +1,203 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum EntityType {
+  INDIVIDUAL
+  BUSINESS
+}
+
+enum PaymentRequestStatus {
+  PENDING_SUBMISSION
+  SUBMITTED
+  SENT_TO_FINANCE
+  IN_REVIEW
+  PAYMENT_SCHEDULED
+  PAID
+  ON_HOLD
+}
+
+enum PaymentCycle {
+  WEEKLY
+  BIWEEKLY
+  MONTHLY
+  AD_HOC
+}
+
+enum UserRole {
+  DEPARTMENT_USER
+  FINANCE_USER
+  MANAGEMENT_USER
+  SUPER_ADMIN
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String?   @unique
+  emailVerified DateTime?
+  image         String?
+  role          UserRole  @default(DEPARTMENT_USER)
+  departmentId  String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  accounts         Account[]
+  sessions         Session[]
+  department       Department?       @relation(fields: [departmentId], references: [id])
+  paymentRequests  PaymentRequest[]
+  auditLogs        AuditLog[]
+  paymentSchedules PaymentSchedule[]
+  paymentRecords   PaymentRecord[]
+  invoices         Invoice[]
+}
+
+model Department {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  groupEmail  String   @unique
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  users           User[]
+  paymentRequests PaymentRequest[]
+}
+
+model Payee {
+  id                String     @id @default(cuid())
+  entityType        EntityType
+  fullName          String?
+  companyName       String?
+  icNumber          String?
+  brn               String?
+  tinNumber         String?
+  sstNumber         String?
+  bankName          String
+  bankAccountNumber String
+  accountHolderName String
+  contactEmail      String?
+  contactPhone      String?
+  createdAt         DateTime   @default(now())
+  updatedAt         DateTime   @updatedAt
+
+  paymentRequests PaymentRequest[]
+}
+
+model PaymentRequest {
+  id              String               @id @default(cuid())
+  departmentId    String
+  createdBy       String
+  payeeId         String?
+  description     String               @db.Text
+  estimatedAmount Decimal              @db.Decimal(12, 2)
+  status          PaymentRequestStatus @default(PENDING_SUBMISSION)
+  isUrgent        Boolean              @default(false)
+  urgentDeadline  DateTime?
+  formToken       String?              @unique
+  formExpiresAt   DateTime?
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+
+  department      Department       @relation(fields: [departmentId], references: [id])
+  creator         User             @relation(fields: [createdBy], references: [id])
+  payee           Payee?           @relation(fields: [payeeId], references: [id])
+  invoices        Invoice[]
+  paymentSchedule PaymentSchedule?
+  paymentRecord   PaymentRecord?
+  auditLogs       AuditLog[]
+}
+
+model Invoice {
+  id                String   @id @default(cuid())
+  paymentRequestId  String
+  fileName          String
+  googleDriveFileId String
+  googleDriveUrl    String
+  uploadedAt        DateTime @default(now())
+  uploadedBy        String?
+
+  paymentRequest PaymentRequest @relation(fields: [paymentRequestId], references: [id], onDelete: Cascade)
+  uploader       User?          @relation(fields: [uploadedBy], references: [id])
+}
+
+model PaymentSchedule {
+  id                  String       @id @default(cuid())
+  paymentRequestId    String       @unique
+  paymentCycle        PaymentCycle
+  expectedPaymentDate DateTime
+  approvedBy          String
+  approvedAt          DateTime     @default(now())
+  note                String?      @db.Text
+  createdAt           DateTime     @default(now())
+  updatedAt           DateTime     @updatedAt
+
+  paymentRequest PaymentRequest @relation(fields: [paymentRequestId], references: [id], onDelete: Cascade)
+  approver       User           @relation(fields: [approvedBy], references: [id])
+}
+
+model PaymentRecord {
+  id               String   @id @default(cuid())
+  paymentRequestId String   @unique
+  paidAt           DateTime
+  paidBy           String
+  paymentReference String
+  actualAmount     Decimal  @db.Decimal(12, 2)
+  createdAt        DateTime @default(now())
+
+  paymentRequest PaymentRequest @relation(fields: [paymentRequestId], references: [id], onDelete: Cascade)
+  payer          User           @relation(fields: [paidBy], references: [id])
+}
+
+model AuditLog {
+  id               String   @id @default(cuid())
+  entityType       String
+  entityId         String
+  action           String
+  performedBy      String
+  performedAt      DateTime @default(now())
+  metadata         Json?
+  paymentRequestId String?
+
+  performer      User            @relation(fields: [performedBy], references: [id])
+  paymentRequest PaymentRequest? @relation(fields: [paymentRequestId], references: [id])
+}
